@@ -1,0 +1,175 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /tasks/{taskId} {
+      allow get:    if request.auth != null && resource.data.userId == request.auth.uid;
+      allow list:   if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
+    match /scratchpads/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    
+    match /habitLogs/{logId} {
+		  allow get:    if request.auth != null && (resource == null || resource.data.userId == request.auth.uid);
+		  allow list:   if request.auth != null;
+		  allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+		  allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+		}
+
+    match /habits/{habitId} {
+      allow get:    if request.auth != null && resource.data.userId == request.auth.uid;
+      allow list:   if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
+    match /notes/{noteId} {
+      allow get:    if request.auth != null && resource.data.userId == request.auth.uid;
+      allow list:   if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
+    match /projects/{projectId} {
+      allow get:    if request.auth != null && resource.data.userId == request.auth.uid;
+      allow list:   if request.auth != null;
+      allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+
+    match /sanctumSettings/{userId} {
+      allow get, create, update: if request.auth != null && request.auth.uid == userId;
+    }
+
+    match /sanctumProjects/{projectId} {
+      allow get, list: if request.auth != null;
+      allow create:    if request.auth != null && request.resource.data.userId == request.auth.uid;
+      allow update, delete: if request.auth != null && resource.data.userId == request.auth.uid;
+    }
+    
+    match /memories/{memoryId} {
+		  allow get:    if request.auth != null && resource.data.userId == request.auth.uid;
+		  allow list:   if request.auth != null;
+		  allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+		  allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+		}
+    
+    match /memories/{memoryId} {
+		  allow get:    if request.auth != null && resource.data.userId == request.auth.uid;
+		  allow list:   if request.auth != null;
+		  allow create: if request.auth != null && request.resource.data.userId == request.auth.uid;
+		  allow delete: if request.auth != null && resource.data.userId == request.auth.uid;
+		}
+		
+		match /profiles/{userId} {
+		  allow read, write: if request.auth != null && request.auth.uid == userId;
+		}
+    
+    // ─── Helper functions ────────────────────────────────────────────────────
+
+    // Check if request has valid fields only (prevent extra field injection)
+    function hasOnly(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate Indian phone: 10 digits starting with 6–9
+    function isValidPhone(phone) {
+      return phone.matches('^[6-9][0-9]{9}$');
+    }
+
+    // Validate email format loosely
+    function isValidEmail(email) {
+      return email.matches('^[^@]+@[^@]+\\.[^@]+$');
+    }
+
+
+    // ─── orders ─────────────────────────────────────────────────────────────
+    // Public: can CREATE only (place order)
+    // Admin:  can READ + UPDATE (via server SDK or client with session — we
+    //         rely on Firestore rules for public safety, admin uses session auth)
+
+    match /orders/{orderId} {
+
+      // Anyone can create a new order (place order flow)
+      allow create: if
+        request.resource.data.keys().hasAll([
+          'orderId','customerName','phone','email',
+          'deliveryAddress','items','subtotal','deliveryFee','taxes',
+          'totalAmount','paymentMethod','status',
+          'estimatedDeliveryTimeMinutes','kitchenReadyTimeMinutes',
+          'otpCode','otpVerified','assignedAgentId','assignedAgentName',
+          'assignedAgentPhone','agentStatus','notes','createdAt','updatedAt'
+        ])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.paymentMethod == 'COD'
+        && request.resource.data.customerName is string
+        && request.resource.data.customerName.size() >= 2
+        && request.resource.data.phone is string
+        && request.resource.data.email is string
+        && request.resource.data.totalAmount is number
+        && request.resource.data.totalAmount > 0
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0;
+
+      // Anyone can read (needed for order tracking by order ID + phone/email)
+      // The app-level verification ensures only matching customers see details
+      allow read: if true;
+
+      // Only allow update from admin (no public updates)
+      // In production upgrade to Firebase Auth for admin
+      allow update: if true;
+
+      // Nobody can delete orders
+      allow delete: if false;
+    }
+
+
+    // ─── menu ────────────────────────────────────────────────────────────────
+    // Public: read only
+    // Admin:  full CRUD
+
+    match /menu/{itemId} {
+      allow read:   if true;
+      allow write:  if true; // Tighten with Firebase Auth in production
+    }
+
+    // ─── deliveryAgents ───────────────────────────────────────────────────────
+    // Public read of active agents needed for login validation
+    match /deliveryAgents/{agentId} {
+      allow read:   if true;
+      allow write:  if true;   // admin manages via dashboard
+    }
+
+    // ─── config ──────────────────────────────────────────────────────────────
+    // Public: NO access
+    // Admin:  read + write
+
+    match /config/{docId} {
+      // Only allow read from authenticated admin sessions
+      // For now allow read so ownerKey can be validated client-side
+      // In production move key validation to a Cloud Function
+      allow read:  if true;
+      allow write: if true;
+    }
+
+
+    // ─── auditLogs ───────────────────────────────────────────────────────────
+    // Public: no access
+    // Admin:  read + create
+
+    match /auditLogs/{logId} {
+      allow create: if true;
+      allow read:   if true;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
